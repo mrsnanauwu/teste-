@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>A Casa das Seis Portas — Demo</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--accent:#7dd3fc;--muted:#94a3b8}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{background:linear-gradient(180deg,#071029 0%,#031225 100%);color:#e6eef8;display:flex;align-items:center;justify-content:center;padding:28px}
+    .wrap{max-width:980px;width:100%}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+    .card{background:linear-gradient(180deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));padding:18px;border-radius:12px;border:1px solid rgba(255,255,255,0.04)}
+    .card h2{font-size:14px;margin:0 0 8px}
+    .hint{color:var(--muted);font-size:13px;margin-bottom:10px}
+    input[type='text']{width:100%;padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.06);background:transparent;color:inherit}
+    button{margin-top:8px;padding:8px 10px;border-radius:8px;border:0;background:var(--accent);color:#05202a;font-weight:600;cursor:pointer}
+    button[disabled]{opacity:0.35;cursor:not-allowed}
+    .status{margin-top:8px;font-size:13px}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+    .final{grid-column:span 3;padding:18px;background:linear-gradient(180deg,rgba(125,211,252,0.06),rgba(125,211,252,0.03));border-radius:12px;border:1px solid rgba(125,211,252,0.08);color:#031225}
+    .reveal{background:#fff;padding:12px;border-radius:8px;margin-top:8px;color:#031225}
+    @media (max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.final{grid-column:span 2}}
+    @media (max-width:560px){.grid{grid-template-columns:1fr}.final{grid-column:span 1}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>A Casa das Seis Portas — Demo</h1>
+      <div><small id="progress">Progresso: 0/6</small></div>
+    </header>
+
+    <main class="grid" id="stages">
+      <!-- 6 cards will be rendered here by JavaScript -->
+    </main>
+
+    <div class="final card" id="finalCard" style="display:none">
+      <h2>FINAL — Parabéns</h2>
+      <div class="hint">Você desbloqueou todas as portas. Insira a senha final para revelar a mensagem.</div>
+      <input type="text" id="finalInput" placeholder="Senha final" />
+      <button id="finalBtn">Enviar</button>
+      <div class="reveal" id="finalReveal" style="display:none"></div>
+    </div>
+
+    <footer>
+      Dica para o organizador: edite as senhas no topo do arquivo (variável <code>PASSWORDS_BASE64</code>) e as dicas em <code>HINTS</code>. O progresso persiste via localStorage.
+      <div style="margin-top:8px"><button id="resetBtn" style="background:#ffb4b4">Reiniciar jogo</button></div>
+    </footer>
+  </div>
+
+  <script>
+  // ------------------ CONFIGURAÇÃO ------------------
+  // Senhas das 6 portas (base64 codificado para não aparecer imediatamente legível no HTML).
+  // EDITE AQUI para customizar. Cada elemento corresponde a uma porta 1..6
+  // Exemplo: btoa('rosa') => 'cm9zYQ=='
+  const PASSWORDS_BASE64 = [
+    'ZHVtYQ==', // 'duma'
+    'Y2VuYXJpbw==', // 'cenario'
+    'bGFwYQ==', // 'lapa'
+    'ZGV6', // 'dez'
+    'cm9zYQ==', // 'rosa'
+    'Y2lyY3VsYQ==' // 'circulo'
+  ];
+
+  // Dicas mostradas ao jogador (visíveis na UI)
+  const HINTS = [
+    'Som e ritmo — ouça com calma.',
+    'Sobreponha peças para ver a forma.',
+    'Sinais revelados por fricção.',
+    'Observe simetrias no objeto.',
+    'Projete sombra com luz lateral.',
+    'Use a lente para corrigir a forma.'
+  ];
+
+  // Senha final (base64)
+  const FINAL_PASSWORD_BASE64 = 'QVJWU1M='; // 'ARVSS' -> mude para o que quiser
+
+  // ---------------------------------------------------
+
+  // Utilitários
+  function b64Decode(s){try{return atob(s);}catch(e){return ''}}
+  function getProgress(){return PASSWORDS_BASE64.reduce((acc,_,i)=>acc + (localStorage.getItem('stage'+i) === 'unlocked'),0)}
+
+  // Renderiza os cards
+  const stagesEl = document.getElementById('stages');
+  for(let i=0;i<6;i++){
+    const card = document.createElement('section');
+    card.className='card';
+    card.id='card'+i;
+    card.innerHTML = `
+      <h2>PORTA ${i+1}</h2>
+      <div class="hint">${HINTS[i]}</div>
+      <input type="text" placeholder="Digite a senha da porta ${i+1}" id="input${i}" />
+      <button id="btn${i}">Abrir Porta</button>
+      <div class="status" id="status${i}"></div>
+    `;
+    stagesEl.appendChild(card);
+  }
+
+  // Inicializa estado (trava progressiva)
+  function updateUI(){
+    const prog = getProgress();
+    document.getElementById('progress').innerText = `Progresso: ${prog}/6`;
+    for(let i=0;i<6;i++){
+      const unlocked = (localStorage.getItem('stage'+i) === 'unlocked');
+      const btn = document.getElementById('btn'+i);
+      const input = document.getElementById('input'+i);
+      const status = document.getElementById('status'+i);
+      // Only allow interaction if previous stage unlocked (or i==0)
+      if(i===0 || localStorage.getItem('stage'+(i-1))==='unlocked'){
+        input.disabled = unlocked;
+        btn.disabled = unlocked;
+      } else {
+        input.disabled = true;
+        btn.disabled = true;
+      }
+      status.innerText = unlocked ? 'Porta aberta ✅' : '';
+    }
+
+    // Show final card when all unlocked
+    if(prog===6){
+      document.getElementById('finalCard').style.display='block';
+    } else {
+      document.getElementById('finalCard').style.display='none';
+    }
+  }
+
+  // Verifica senha de uma porta
+  function checkDoor(i){
+    const rawAttempt = document.getElementById('input'+i).value.trim();
+    const expected = b64Decode(PASSWORDS_BASE64[i]);
+    const status = document.getElementById('status'+i);
+    if(!rawAttempt){status.innerText='Digite algo...';return}
+    if(rawAttempt.toLowerCase() === expected.toLowerCase()){
+      localStorage.setItem('stage'+i,'unlocked');
+      status.innerText = 'Correto! Porta aberta ✅';
+      updateUI();
+    } else {
+      status.innerText = 'Senha incorreta. Tente outra vez.';
+    }
+  }
+
+  // Attach handlers
+  for(let i=0;i<6;i++){
+    document.getElementById('btn'+i).addEventListener('click',()=>checkDoor(i));
+    document.getElementById('input'+i).addEventListener('keydown',(e)=>{if(e.key==='Enter')checkDoor(i)});
+  }
+
+  // Final check
+  document.getElementById('finalBtn').addEventListener('click',()=>{
+    const attempt = document.getElementById('finalInput').value.trim();
+    const expected = b64Decode(FINAL_PASSWORD_BASE64);
+    const reveal = document.getElementById('finalReveal');
+    if(!attempt){reveal.style.display='block';reveal.innerText='Digite a senha final.';return}
+    if(attempt.toLowerCase()===expected.toLowerCase()){
+      reveal.style.display='block';
+      reveal.innerHTML = '<strong>Parabéns — você chegou ao final!</strong>\n\nA mensagem final: <br/>"A raiz guarda o que o mundo esqueceu."';
+    } else {
+      reveal.style.display='block';
+      reveal.innerText='Senha final incorreta.';
+    }
+  });
+
+  // Reset
+  document.getElementById('resetBtn').addEventListener('click',()=>{
+    if(confirm('Reiniciar progresso do jogo?')){
+      for(let i=0;i<6;i++)localStorage.removeItem('stage'+i);
+      localStorage.removeItem('finalUnlocked');
+      updateUI();
+    }
+  });
+
+  // Expose a simple admin setter (não seguro — apenas para uso local)
+  window.__setPasswords = function(arr){
+    // arr should be plain strings array of length 6; this encodes in base64 for convenience
+    if(!Array.isArray(arr) || arr.length!==6) return false;
+    for(let i=0;i<6;i++) PASSWORDS_BASE64[i]=btoa(arr[i]);
+    return true;
+  }
+
+  updateUI();
+  </script>
+</body>
+</html>
